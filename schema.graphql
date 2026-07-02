@@ -1,0 +1,89 @@
+type Query {
+  profiles: [RouteProfile!]!
+  geocodeSearch(query: String!, limit: Int = 5): [GeocodeResult!]!
+  peacefulRoute(input: RouteInput!): RouteResult!
+  routeComparison(input: RouteInput!): RouteComparison!
+}
+
+input RouteInput {
+  origin: LatLngInput!
+  destination: LatLngInput!
+  profile: RouteProfileId = PEACEFUL
+  departureTime: DateTime
+}
+
+input LatLngInput {
+  latitude: Float!
+  longitude: Float!
+}
+
+enum RouteProfileId {
+  PEACEFUL
+  BALANCED
+  FASTEST
+}
+
+type RouteProfile {
+  id: RouteProfileId!
+  name: String!
+  description: String!
+}
+
+type GeocodeResult {
+  label: String!
+  location: LatLng!
+  city: String
+  state: String
+}
+
+type LatLng {
+  latitude: Float!
+  longitude: Float!
+}
+
+type RouteResult {
+  id: ID!
+  geometry: GeoJsonLineString!
+  maneuvers: [Maneuver!]!
+  metrics: RouteMetrics!
+  deepLinks: NavigationDeepLinks!
+}
+
+type RouteComparison {
+  peaceful: RouteResult!
+  fastest: RouteResult!
+  metricsDiff: MetricsComparison!
+}
+
+type GeoJsonLineString {
+  type: String!
+  coordinates: [[Float!]!]!
+}
+
+type Maneuver {
+  instruction: String!
+  distanceM: Float!
+  timeSec: Int
+  location: LatLng
+}
+
+type RouteMetrics {
+  distanceKm: Float!
+  durationMin: Float!
+  freewayPercent: Float!
+  ruralPercent: Float!
+  urbanSurfacePercent: Float!
+  stopGoProxyPercent: Float!
+}
+
+type MetricsComparison {
+  extraDistanceKm: Float!
+  extraDurationMin: Float!
+  freewayPercentDelta: Float!
+  ruralPercentDelta: Float!
+}
+
+type NavigationDeepLinks {
+  appleMaps: String!
+  googleMaps: String!
+}

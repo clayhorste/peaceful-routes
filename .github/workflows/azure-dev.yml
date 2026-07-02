@@ -1,0 +1,64 @@
+name: Deploy Azure Dev
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: dotnet test PeacefulRoutes.slnx
+      - run: npm ci --prefix web
+      - run: npm run build --prefix web
+
+  deploy-infra:
+    needs: build-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+      - name: Deploy Bicep
+        run: |
+          az group create --name rg-peacefulroutes-dev --location westus2
+          az deployment group create \
+            --resource-group rg-peacefulroutes-dev \
+            --template-file infra/main.bicep \
+            --parameters @infra/parameters/dev.bicepparam
+
+  deploy-functions:
+    needs: deploy-infra
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+      - name: Publish Functions
+        run: |
+          dotnet publish src/PeacefulRoutes.Functions/PeacefulRoutes.Functions.csproj -c Release -o ./publish
+          cd publish
+          zip -r ../functions.zip .
+      - name: Deploy zip to Function App
+        run: |
+          FUNC_NAME=$(az deployment group show \
+            --resource-group rg-peacefulroutes-dev \
+            --name main \
+            --query properties.outputs.functionAppName.value -o tsv)
+          az functionapp deployment source config-zip \
+            -g rg-peacefulroutes-dev \
+            -n "$FUNC_NAME" \
+            --src functions.zip

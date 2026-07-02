@@ -1,0 +1,14 @@
+{
+  "IsEncrypted": false,
+  "Values": {
+    "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+    "FUNCTIONS_WORKER_RUNTIME": "dotnet-isolated",
+    "GraphHopper__BaseUrl": "http://localhost:8989",
+    "Photon__BaseUrl": "http://localhost:2322",
+    "Routing__UrbanCorridorKm": "5",
+    "Routing__MaxDeepLinkWaypoints": "8"
+  },
+  "Host": {
+    "CORS": "*"
+  }
+}

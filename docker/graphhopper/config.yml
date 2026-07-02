@@ -1,0 +1,26 @@
+graphhopper:
+  datareader.file: /data/region.osm.pbf
+  graph.location: /data/graph-cache
+
+  import.osm.ignored_highways: footway,construction,cycleway,path,steps
+
+  profiles:
+    - name: car
+      custom_model_files: [/config/car.json]
+    - name: peaceful_car
+      custom_model_files: [/config/peaceful_car.json]
+    - name: balanced_car
+      custom_model_files: [/config/balanced_car.json]
+
+  profiles_ch:
+    - profile: car
+    - profile: peaceful_car
+    - profile: balanced_car
+
+  server:
+    application_connectors:
+      - type: http
+        port: 8989
+    admin_connectors:
+      - type: http
+        port: 8990

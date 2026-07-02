@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PeacefulRoutes.Core/PeacefulRoutes.Core.csproj" />
+    <Project Path="src/PeacefulRoutes.Functions/PeacefulRoutes.Functions.csproj" />
+    <Project Path="src/PeacefulRoutes.Infrastructure/PeacefulRoutes.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PeacefulRoutes.Tests/PeacefulRoutes.Tests.csproj" />
+  </Folder>
+</Solution>

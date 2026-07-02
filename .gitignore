@@ -1,0 +1,31 @@
+## Build
+bin/
+obj/
+publish/
+functions.zip
+
+## .NET
+*.user
+*.suo
+local.settings.json
+
+## Node
+node_modules/
+dist/
+web/dist/
+
+## OSM / graph data
+docker/data/*.osm.pbf
+docker/data/graph-cache/
+
+## IDE
+.idea/
+.vscode/
+*.swp
+
+## Azure
+.azure/
+
+## Secrets
+.env
+.env.*
