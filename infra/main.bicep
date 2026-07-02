@@ -2,11 +2,18 @@
 param location string = resourceGroup().location
 param environmentName string = 'dev'
 param baseName string = 'peacefulroutes'
-param graphHopperImage string = 'ghcr.io/graphhopper/graphhopper:latest'
-param photonImage string = 'codingkiwi/mapstack-photon:1.0.3'
+param graphHopperImage string = 'israelhikingmap/graphhopper:latest'
+param photonImage string = 'rtuszik/photon-docker:latest'
+@description('Reuse an existing Container Apps Environment in this region when the subscription quota is already in use.')
+param existingContainerAppsEnvironmentName string = ''
+@description('When false, only bootstrap shared resources and the Container Apps Environment (no routing apps yet).')
+param deployApps bool = true
+@description('Deploy self-hosted Photon for geocoding. Azure dev uses Nominatim instead (no 10 GB bootstrap).')
+param deployPhoton bool = false
 
-var uniqueSuffix = uniqueString(resourceGroup().id)
-var namePrefix = '${baseName}-${environmentName}-${uniqueSuffix}'
+var shortId = take(uniqueString(resourceGroup().id, baseName), 8)
+var namePrefix = 'pr-${environmentName}-${shortId}'
+var containerAppsEnvironmentName = 'pr-cae-${shortId}'
 
 module appInsights 'modules/app-insights.bicep' = {
   name: 'appInsights'
@@ -32,52 +39,66 @@ module acr 'modules/container-registry.bicep' = {
   }
 }
 
+var graphStorageAccountName = toLower('gh${uniqueString(resourceGroup().id, namePrefix)}')
+
 module storage 'modules/storage.bicep' = {
   name: 'storage'
   params: {
     location: location
-    name: take(replace('${namePrefix}st', '-', ''), 24)
+    name: graphStorageAccountName
   }
 }
 
-module containerApps 'modules/container-apps.bicep' = {
+module containerAppsEnv 'modules/container-apps-env.bicep' = {
+  name: 'containerAppsEnv'
+  params: {
+    location: location
+    environmentName: containerAppsEnvironmentName
+    existingContainerAppsEnvironmentName: existingContainerAppsEnvironmentName
+  }
+}
+
+module containerApps 'modules/container-apps.bicep' = if (deployApps) {
   name: 'containerApps'
   params: {
     location: location
-    environmentName: '${namePrefix}-cae'
+    managedEnvironmentName: containerAppsEnv.outputs.containerAppsEnvironmentName
     graphHopperAppName: '${namePrefix}-gh'
-    photonAppName: '${namePrefix}-photon'
+    photonAppName: '${namePrefix}-ph'
     graphHopperImage: graphHopperImage
     photonImage: photonImage
-    fileShareName: 'graphhopper-data'
-    storageAccountName: storage.outputs.storageAccountName
-    storageAccountKey: storage.outputs.storageAccountKey
+    deployPhoton: deployPhoton
   }
 }
 
-module functionApp 'modules/function-app.bicep' = {
+module functionApp 'modules/function-app.bicep' = if (deployApps) {
   name: 'functionApp'
   params: {
     location: location
     name: '${namePrefix}-func'
     appInsightsConnectionString: appInsights.outputs.connectionString
-    graphHopperBaseUrl: containerApps.outputs.graphHopperUrl
-    photonBaseUrl: containerApps.outputs.photonUrl
+    graphHopperBaseUrl: containerApps!.outputs.graphHopperUrl
+    photonBaseUrl: deployPhoton ? containerApps!.outputs.photonUrl : ''
+    geocodingProvider: deployPhoton ? 'Photon' : 'Nominatim'
     keyVaultName: keyVault.outputs.name
   }
 }
 
-module staticWebApp 'modules/static-web-app.bicep' = {
+module staticWebApp 'modules/static-web-app.bicep' = if (deployApps) {
   name: 'staticWebApp'
   params: {
     location: location
     name: '${namePrefix}-swa'
-    functionAppName: functionApp.outputs.name
   }
 }
 
-output functionAppName string = functionApp.outputs.name
-output staticWebAppName string = staticWebApp.outputs.name
-output graphHopperUrl string = containerApps.outputs.graphHopperUrl
+output functionAppName string = deployApps ? functionApp!.outputs.name : ''
+output graphQlUrl string = deployApps ? functionApp!.outputs.graphQlUrl : ''
+output staticWebAppName string = deployApps ? staticWebApp!.outputs.name : ''
+output staticWebAppUrl string = deployApps ? 'https://${staticWebApp!.outputs.defaultHostname}' : ''
+output graphHopperUrl string = deployApps ? containerApps!.outputs.graphHopperUrl : ''
+output photonUrl string = deployApps ? containerApps!.outputs.photonUrl : ''
+output containerAppsEnvironmentName string = containerAppsEnv.outputs.containerAppsEnvironmentName
+output graphHopperStorageAccount string = storage.outputs.storageAccountName
 output appInsightsConnectionString string = appInsights.outputs.connectionString
 output containerRegistryLoginServer string = acr.outputs.loginServer

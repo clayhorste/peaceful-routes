@@ -17,7 +17,8 @@ public sealed class NavigationDeepLinkService : INavigationDeepLinkService
 
     public NavigationDeepLinks BuildLinks(LatLng origin, LatLng destination, IReadOnlyList<LatLng> viaPoints)
     {
-        var selectedWaypoints = SelectWaypoints(viaPoints, _options.MaxDeepLinkWaypoints);
+        var interiorPoints = GetInteriorPoints(viaPoints);
+        var selectedWaypoints = SelectWaypoints(interiorPoints, _options.MaxDeepLinkWaypoints);
 
         var appleMaps = BuildAppleMapsLink(origin, destination, selectedWaypoints);
         var googleMaps = BuildGoogleMapsLink(origin, destination, selectedWaypoints);
@@ -49,20 +50,25 @@ public sealed class NavigationDeepLinkService : INavigationDeepLinkService
         return result;
     }
 
+    internal static IReadOnlyList<LatLng> GetInteriorPoints(IReadOnlyList<LatLng> points) =>
+        points.Count > 2 ? points.Skip(1).Take(points.Count - 2).ToList() : [];
+
     private static string BuildAppleMapsLink(LatLng origin, LatLng destination, IReadOnlyList<LatLng> viaPoints)
     {
-        var builder = new UriBuilder("https://maps.apple.com/")
+        // Unified Map URLs (iOS 18.4+): https://developer.apple.com/documentation/mapkit/unified-map-urls
+        var queryParts = new List<string>
         {
-            Query = $"saddr={Format(origin)}&daddr={Format(destination)}"
+            $"source={FormatCoordinate(origin)}",
+            $"destination={FormatCoordinate(destination)}",
+            "mode=driving",
         };
 
-        if (viaPoints.Count > 0)
+        foreach (var point in viaPoints)
         {
-            var waypointQuery = string.Join("+to:", viaPoints.Select(Format));
-            builder.Query += $"&dirflg=d&waypoints={Uri.EscapeDataString(waypointQuery)}";
+            queryParts.Add($"waypoint={FormatCoordinate(point)}");
         }
 
-        return builder.Uri.ToString();
+        return "https://maps.apple.com/directions?" + string.Join("&", queryParts);
     }
 
     private static string BuildGoogleMapsLink(LatLng origin, LatLng destination, IReadOnlyList<LatLng> viaPoints)
@@ -70,20 +76,20 @@ public sealed class NavigationDeepLinkService : INavigationDeepLinkService
         var query = new List<string>
         {
             "api=1",
-            $"origin={Format(origin)}",
-            $"destination={Format(destination)}",
-            "travelmode=driving"
+            $"origin={FormatCoordinate(origin)}",
+            $"destination={FormatCoordinate(destination)}",
+            "travelmode=driving",
         };
 
         if (viaPoints.Count > 0)
         {
-            var waypoints = string.Join("|", viaPoints.Select(Format));
+            var waypoints = string.Join("|", viaPoints.Select(FormatCoordinate));
             query.Add($"waypoints={Uri.EscapeDataString(waypoints)}");
         }
 
         return "https://www.google.com/maps/dir/?" + string.Join("&", query);
     }
 
-    private static string Format(LatLng point) =>
+    private static string FormatCoordinate(LatLng point) =>
         $"{point.Latitude.ToString(CultureInfo.InvariantCulture)},{point.Longitude.ToString(CultureInfo.InvariantCulture)}";
 }

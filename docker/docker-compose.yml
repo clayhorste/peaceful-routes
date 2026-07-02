@@ -1,21 +1,35 @@
-graphhopper:
-  image: ghcr.io/graphhopper/graphhopper:latest
-  ports:
-    - "8989:8989"
-  volumes:
-    - ./graphhopper/config.yml:/config/config.yml:ro
-    - ./graphhopper/car.json:/config/car.json:ro
-    - ./graphhopper/peaceful_car.json:/config/peaceful_car.json:ro
-    - ./graphhopper/balanced_car.json:/config/balanced_car.json:ro
-    - ./data:/data
-  environment:
-    - JAVA_OPTS=-Xms1g -Xmx2g
-  command: ["--config", "/config/config.yml"]
+services:
+  graphhopper:
+    image: israelhikingmap/graphhopper:latest
+    ports:
+      - "8989:8989"
+    volumes:
+      - ./data:/data
+    environment:
+      - JAVA_OPTS=-Xms1g -Xmx2g
+    entrypoint:
+      [
+        "./graphhopper.sh",
+        "-c",
+        "config-example.yml",
+        "-o",
+        "/data/graph-cache",
+        "-i",
+        "/data/region.osm.pbf",
+      ]
+    restart: unless-stopped
 
-photon:
-  image: codingkiwi/mapstack-photon:1.0.3
-  ports:
-    - "2322:2322"
-  environment:
-    - MANAGED=false
-    - COUNTRY=us
+  photon:
+    image: rtuszik/photon-docker:latest
+    ports:
+      - "2322:2322"
+    environment:
+      - REGION=usa
+      - UPDATE_STRATEGY=DISABLED
+      - UPDATE_INTERVAL=720h
+    volumes:
+      - photon_data:/photon/data
+    restart: unless-stopped
+
+volumes:
+  photon_data:

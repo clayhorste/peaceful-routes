@@ -28,36 +28,51 @@ public sealed class PeacefulRouteService : IPeacefulRouteService
 
     public async Task<RouteResult> GetRouteAsync(RouteInput input, CancellationToken cancellationToken = default)
     {
-        var path = await RouteWithUrbanCorridorAsync(input.Origin, input.Destination, input.Profile, cancellationToken);
+        var path = await RouteWithUrbanCorridorAsync(
+            input.Origin,
+            input.Destination,
+            input.Profile,
+            input.Weighting,
+            cancellationToken);
         return MapToRouteResult(input.Origin, input.Destination, path);
     }
 
     public async Task<RouteComparison> CompareRoutesAsync(RouteInput input, CancellationToken cancellationToken = default)
     {
-        var peacefulTask = RouteWithUrbanCorridorAsync(input.Origin, input.Destination, RouteProfileId.Peaceful, cancellationToken);
-        var fastestTask = _graphHopperClient.RouteAsync(input.Origin, input.Destination, RouteProfileId.Fastest, cancellationToken: cancellationToken);
+        var weightedTask = RouteWithUrbanCorridorAsync(
+            input.Origin,
+            input.Destination,
+            input.Profile,
+            input.Weighting,
+            cancellationToken);
+        var fastestTask = _graphHopperClient.RouteAsync(
+            input.Origin,
+            input.Destination,
+            RouteProfileId.Fastest,
+            cancellationToken: cancellationToken);
 
-        await Task.WhenAll(peacefulTask, fastestTask);
+        await Task.WhenAll(weightedTask, fastestTask);
 
-        var peacefulPath = await peacefulTask;
+        var weightedPath = await weightedTask;
         var fastestPath = await fastestTask;
 
-        var peaceful = MapToRouteResult(input.Origin, input.Destination, peacefulPath);
+        var weighted = MapToRouteResult(input.Origin, input.Destination, weightedPath);
         var fastest = MapToRouteResult(input.Origin, input.Destination, fastestPath);
 
         var metricsDiff = new MetricsComparison(
-            Math.Round(peaceful.Metrics.DistanceKm - fastest.Metrics.DistanceKm, 2),
-            Math.Round(peaceful.Metrics.DurationMin - fastest.Metrics.DurationMin, 1),
-            Math.Round(peaceful.Metrics.FreewayPercent - fastest.Metrics.FreewayPercent, 1),
-            Math.Round(peaceful.Metrics.RuralPercent - fastest.Metrics.RuralPercent, 1));
+            Math.Round(weighted.Metrics.DistanceKm - fastest.Metrics.DistanceKm, 2),
+            Math.Round(weighted.Metrics.DurationMin - fastest.Metrics.DurationMin, 1),
+            Math.Round(weighted.Metrics.FreewayPercent - fastest.Metrics.FreewayPercent, 1),
+            Math.Round(weighted.Metrics.RuralPercent - fastest.Metrics.RuralPercent, 1));
 
-        return new RouteComparison(peaceful, fastest, metricsDiff);
+        return new RouteComparison(weighted, fastest, metricsDiff);
     }
 
     private async Task<GraphHopperPath> RouteWithUrbanCorridorAsync(
         LatLng origin,
         LatLng destination,
         RouteProfileId profile,
+        RouteWeighting? weighting,
         CancellationToken cancellationToken)
     {
         if (profile == RouteProfileId.Fastest)
@@ -67,7 +82,12 @@ public sealed class PeacefulRouteService : IPeacefulRouteService
 
         try
         {
-            var baseline = await _graphHopperClient.RouteAsync(origin, destination, profile, cancellationToken: cancellationToken);
+            var baseline = await _graphHopperClient.RouteAsync(
+                origin,
+                destination,
+                profile,
+                weighting: weighting,
+                cancellationToken: cancellationToken);
             var routePoints = ExtractRoutePoints(baseline);
             var corridorViaPoints = UrbanCorridorPlanner.BuildViaPoints(
                 origin,
@@ -80,12 +100,27 @@ public sealed class PeacefulRouteService : IPeacefulRouteService
                 return baseline;
             }
 
-            return await _graphHopperClient.RouteAsync(origin, destination, profile, corridorViaPoints, cancellationToken);
+            return await _graphHopperClient.RouteAsync(
+                origin,
+                destination,
+                profile,
+                corridorViaPoints,
+                weighting,
+                cancellationToken);
+        }
+        catch (GraphHopperRoutingException ex) when (ex.IsOutOfBounds)
+        {
+            throw;
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Peaceful routing failed for profile {Profile}; falling back to balanced.", profile);
-            return await _graphHopperClient.RouteAsync(origin, destination, RouteProfileId.Balanced, cancellationToken: cancellationToken);
+            return await _graphHopperClient.RouteAsync(
+                origin,
+                destination,
+                RouteProfileId.Balanced,
+                weighting: weighting,
+                cancellationToken: cancellationToken);
         }
     }
 

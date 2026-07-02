@@ -1,19 +1,27 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLazyQuery, useQuery } from '@apollo/client/react';
 import { LocationSearch } from './components/LocationSearch';
+import { RouteDirectionsList } from './components/RouteDirectionsList';
 import { RouteMap } from './components/RouteMap';
 import { MetricsPanel } from './components/MetricsPanel';
+import { WeightingPanel } from './components/WeightingPanel';
+import { WEIGHTING_PRESETS } from './weightingPresets';
 import { PEACEFUL_ROUTE, PROFILES, ROUTE_COMPARISON } from './graphql/queries';
-import type { GeocodeResult, RouteComparison, RouteProfileId, RouteResult } from './types';
+import type { GeocodeResult, RouteComparison, RouteProfileId, RouteResult, RouteWeighting } from './types';
 import './App.css';
 
 function App() {
   const [origin, setOrigin] = useState<GeocodeResult | null>(null);
   const [destination, setDestination] = useState<GeocodeResult | null>(null);
   const [profile, setProfile] = useState<RouteProfileId>('PEACEFUL');
-  const [compareMode, setCompareMode] = useState(true);
+  const [weighting, setWeighting] = useState<RouteWeighting>(WEIGHTING_PRESETS.PEACEFUL);
+  const [compareMode, setCompareMode] = useState(false);
   const [peacefulRoute, setPeacefulRoute] = useState<RouteResult | null>(null);
   const [fastestRoute, setFastestRoute] = useState<RouteResult | null>(null);
+
+  useEffect(() => {
+    setWeighting(WEIGHTING_PRESETS[profile]);
+  }, [profile]);
 
   const { data: profileData } = useQuery<{ profiles: Array<{ id: RouteProfileId; name: string; description: string }> }>(PROFILES);
   const [fetchPeaceful, { loading: peacefulLoading }] = useLazyQuery<{ peacefulRoute: RouteResult }>(PEACEFUL_ROUTE);
@@ -28,6 +36,7 @@ function App() {
       origin: origin.location,
       destination: destination.location,
       profile,
+      weighting: profile === 'FASTEST' ? undefined : weighting,
     };
 
     if (compareMode) {
@@ -79,11 +88,15 @@ function App() {
           </button>
         </section>
 
+        <WeightingPanel profile={profile} value={weighting} onChange={setWeighting} />
+
         <RouteMap
           peaceful={peacefulRoute}
           fastest={fastestRoute}
           center={origin?.location ?? destination?.location}
         />
+
+        {peacefulRoute && <RouteDirectionsList route={peacefulRoute} />}
 
         {peacefulRoute && <MetricsPanel route={peacefulRoute} title="Peaceful route" />}
       </main>

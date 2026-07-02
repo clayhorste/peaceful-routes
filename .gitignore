@@ -25,6 +25,7 @@ docker/data/graph-cache/
 
 ## Azure
 .azure/
+.azure-deployment.json
 
 ## Secrets
 .env

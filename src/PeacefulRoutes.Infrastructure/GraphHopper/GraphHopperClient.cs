@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -14,11 +15,14 @@ public interface IGraphHopperClient
         LatLng destination,
         RouteProfileId profile,
         IReadOnlyList<LatLng>? viaPoints = null,
+        RouteWeighting? weighting = null,
         CancellationToken cancellationToken = default);
 }
 
 public sealed class GraphHopperClient : IGraphHopperClient
 {
+    private const string VehicleProfile = "car";
+
     private readonly HttpClient _httpClient;
     private readonly ILogger<GraphHopperClient> _logger;
 
@@ -37,50 +41,45 @@ public sealed class GraphHopperClient : IGraphHopperClient
         LatLng destination,
         RouteProfileId profile,
         IReadOnlyList<LatLng>? viaPoints = null,
+        RouteWeighting? weighting = null,
         CancellationToken cancellationToken = default)
     {
-        var points = new List<string> { FormatPoint(origin) };
+        var points = new List<double[]> { new[] { origin.Longitude, origin.Latitude } };
         if (viaPoints is not null)
         {
-            points.AddRange(viaPoints.Select(FormatPoint));
+            points.AddRange(viaPoints.Select(p => new[] { p.Longitude, p.Latitude }));
         }
 
-        points.Add(FormatPoint(destination));
+        points.Add(new[] { destination.Longitude, destination.Latitude });
 
-        var query = new List<string>
+        var request = new GraphHopperRouteRequest
         {
-            $"point={Uri.EscapeDataString(points[0])}"
+            Points = points,
+            Profile = VehicleProfile,
+            PointsEncoded = false,
+            Instructions = true,
+            CalcPoints = true,
+            ChDisable = true
         };
-
-        for (var i = 1; i < points.Count; i++)
-        {
-            query.Add($"point={Uri.EscapeDataString(points[i])}");
-        }
-
-        query.Add("points_encoded=false");
-        query.Add("instructions=true");
-        query.Add("calc_points=true");
-        query.Add("details=road_class");
-        query.Add("details=street_name");
-        query.Add($"profile={RouteProfileRegistry.GetGraphHopperProfile(profile)}");
-        query.Add("ch.disable=true");
 
         if (profile != RouteProfileId.Fastest)
         {
-            var customModel = RouteProfileRegistry.GetCustomModel(profile).RootElement.GetRawText();
-            query.Add($"custom_model={Uri.EscapeDataString(customModel)}");
+            var resolvedWeighting = CustomModelBuilder.Resolve(profile, weighting);
+            request.CustomModel = CustomModelBuilder.Build(resolvedWeighting).RootElement.Clone();
         }
 
-        var url = $"route?{string.Join("&", query)}";
-        _logger.LogDebug("GraphHopper request: {Url}", url);
+        _logger.LogDebug(
+            "GraphHopper POST /route profile={Profile} customModel={HasCustomModel}",
+            profile,
+            request.CustomModel.HasValue);
 
-        using var response = await _httpClient.GetAsync(url, cancellationToken);
+        using var response = await _httpClient.PostAsJsonAsync("route", request, cancellationToken);
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
 
         if (!response.IsSuccessStatusCode)
         {
             _logger.LogWarning("GraphHopper error {Status}: {Body}", response.StatusCode, body);
-            throw new InvalidOperationException($"GraphHopper routing failed: {response.StatusCode}");
+            throw CreateRoutingException(body, response.StatusCode);
         }
 
         var routeResponse = JsonSerializer.Deserialize<GraphHopperRouteResponse>(body)
@@ -92,5 +91,35 @@ public sealed class GraphHopperClient : IGraphHopperClient
         return path;
     }
 
-    private static string FormatPoint(LatLng point) => $"{point.Latitude},{point.Longitude}";
+    private static GraphHopperRoutingException CreateRoutingException(string body, System.Net.HttpStatusCode status)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            var message = doc.RootElement.TryGetProperty("message", out var messageElement)
+                ? messageElement.GetString()
+                : null;
+
+            if (message is not null &&
+                message.Contains("out of bounds", StringComparison.OrdinalIgnoreCase))
+            {
+                return new GraphHopperRoutingException(
+                    "Your origin or destination is outside the map loaded in local GraphHopper. " +
+                    "Photon can search the whole USA, but routing only works inside the OSM extract in docker/data/region.osm.pbf. " +
+                    "Cross-state trips need a combined extract (e.g. ./scripts/download-osm-region.sh georgia-florida). " +
+                    "Then restart GraphHopper and try again.",
+                    isOutOfBounds: true);
+            }
+
+            if (message is not null)
+            {
+                return new GraphHopperRoutingException($"GraphHopper routing failed ({status}): {message}");
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        return new GraphHopperRoutingException($"GraphHopper routing failed: {status}");
+    }
 }

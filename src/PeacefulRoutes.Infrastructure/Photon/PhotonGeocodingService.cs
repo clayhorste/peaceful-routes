@@ -16,7 +16,7 @@ public sealed class PhotonGeocodingService : IGeocodingService
     {
         _httpClient = httpClient;
         _logger = logger;
-        if (_httpClient.BaseAddress is null)
+        if (_httpClient.BaseAddress is null && !string.IsNullOrWhiteSpace(options.Value.BaseUrl))
         {
             _httpClient.BaseAddress = new Uri(options.Value.BaseUrl.TrimEnd('/') + "/");
         }
@@ -29,36 +29,50 @@ public sealed class PhotonGeocodingService : IGeocodingService
             return [];
         }
 
+        if (_httpClient.BaseAddress is null)
+        {
+            _logger.LogWarning("Photon BaseUrl is not configured");
+            return [];
+        }
+
         var url = $"api?q={Uri.EscapeDataString(query)}&limit={limit}&lang=en";
-        using var response = await _httpClient.GetAsync(url, cancellationToken);
-        var body = await response.Content.ReadAsStringAsync(cancellationToken);
-
-        if (!response.IsSuccessStatusCode)
+        try
         {
-            _logger.LogWarning("Photon error {Status}: {Body}", response.StatusCode, body);
-            return [];
-        }
+            using var response = await _httpClient.GetAsync(url, cancellationToken);
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
 
-        var photonResponse = JsonSerializer.Deserialize<PhotonResponse>(body);
-        if (photonResponse?.Features is null)
-        {
-            return [];
-        }
-
-        return photonResponse.Features
-            .Where(f => f.Geometry?.Coordinates is { Count: >= 2 })
-            .Select(f =>
+            if (!response.IsSuccessStatusCode)
             {
-                var coords = f.Geometry!.Coordinates!;
-                var props = f.Properties ?? new PhotonProperties();
-                var label = BuildLabel(props);
-                return new GeocodeResult(
-                    label,
-                    new LatLng(coords[1], coords[0]),
-                    props.City,
-                    props.State);
-            })
-            .ToList();
+                _logger.LogWarning("Photon error {Status}: {Body}", response.StatusCode, body);
+                return [];
+            }
+
+            var photonResponse = JsonSerializer.Deserialize<PhotonResponse>(body);
+            if (photonResponse?.Features is null)
+            {
+                return [];
+            }
+
+            return photonResponse.Features
+                .Where(f => f.Geometry?.Coordinates is { Count: >= 2 })
+                .Select(f =>
+                {
+                    var coords = f.Geometry!.Coordinates!;
+                    var props = f.Properties ?? new PhotonProperties();
+                    var label = BuildLabel(props);
+                    return new GeocodeResult(
+                        label,
+                        new LatLng(coords[1], coords[0]),
+                        props.City,
+                        props.State);
+                })
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Photon request failed for query {Query}", query);
+            return [];
+        }
     }
 
     private static string BuildLabel(PhotonProperties props)

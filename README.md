@@ -23,20 +23,38 @@ Self-hosted peaceful route planner on Azure: **HotChocolate GraphQL** on **Azure
 
 ### 1. Routing + geocoding
 
-Download a regional OSM extract (see `docker/data/README.md`), then start services:
+GraphHopper uses `israelhikingmap/graphhopper:latest` (native **arm64** on Apple Silicon). **First start imports** `region.osm.pbf` — can take 5–15 minutes. Watch logs:
 
 ```bash
 cd docker
-docker compose up -d
+docker compose up -d graphhopper
+docker compose logs -f graphhopper
 ```
 
-GraphHopper: http://localhost:8989  
-Photon: http://localhost:2322
+**Map coverage:** Photon searches the whole USA, but GraphHopper only routes inside `docker/data/region.osm.pbf`. A single-state extract is not enough for cross-state trips — e.g. Atlanta to Orlando needs Georgia **and** Florida:
+
+```bash
+./scripts/download-osm-region.sh georgia-florida
+cd docker && docker compose restart graphhopper
+```
+
+See `docker/data/README.md` for supported regions.
+
+When ready, `curl http://localhost:8989/health` returns `OK`.
+
+Then start Photon (if not already running):
+
+```bash
+docker compose up -d photon
+```
 
 ### 2. GraphQL API
 
+Uses **Azure.Functions.Sdk** (not the legacy `Worker.Sdk`) so builds work on Apple Silicon without the .NET 2.2 `libhostpolicy` error. See `src/PeacefulRoutes.Functions/APPLE_SILICON.md` if you hit runtime issues.
+
 ```bash
 cd src/PeacefulRoutes.Functions
+dotnet build
 func start
 ```
 
@@ -76,35 +94,18 @@ query Plan($input: RouteInput!) {
 
 ## Azure deployment
 
+See **[docs/DEPLOY_AZURE.md](docs/DEPLOY_AZURE.md)** for step-by-step instructions (phone testing, no pre-created keys required).
+
+Quick start:
+
 ```bash
-# Login and set subscription
+brew install azure-cli
 az login
-az account set --subscription "<subscription-id>"
-
-# Create resource group
-az group create --name rg-peacefulroutes-dev --location westus2
-
-# Deploy infrastructure
-az deployment group create \
-  --resource-group rg-peacefulroutes-dev \
-  --template-file infra/main.bicep \
-  --parameters @infra/parameters/dev.bicepparam
-
-# Publish Function App
-cd src/PeacefulRoutes.Functions
-func azure functionapp publish <functionAppName>
-
-# Build and deploy Static Web App (or connect GitHub for CI)
-cd ../../web
-npm run build
-# Use Azure Static Web Apps CLI or portal deployment token
+./scripts/download-osm-region.sh georgia-florida   # if you haven't already
+./scripts/deploy-azure.sh rg-peacefulroutes-dev eastus2
 ```
 
-Or use the helper script:
-
-```bash
-./scripts/deploy-dev.sh rg-peacefulroutes-dev westus2
-```
+The script prints your public HTTPS URL when finished.
 
 ## Route profiles
 

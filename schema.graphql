@@ -9,7 +9,18 @@ input RouteInput {
   origin: LatLngInput!
   destination: LatLngInput!
   profile: RouteProfileId = PEACEFUL
+  weighting: RouteWeightingInput
   departureTime: DateTime
+}
+
+input RouteWeightingInput {
+  distanceInfluence: Float! = 90
+  motorway: Float! = 0.05
+  trunk: Float! = 0.2
+  primary: Float! = 0.4
+  secondaryTertiary: Float! = 1.3
+  unclassified: Float! = 1.1
+  residentialService: Float! = 0.6
 }
 
 input LatLngInput {

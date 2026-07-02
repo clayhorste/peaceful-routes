@@ -61,6 +61,11 @@ export const ROUTE_COMPARISON = gql`
         geometry {
           coordinates
         }
+        maneuvers {
+          instruction
+          distanceM
+          timeSec
+        }
         metrics {
           distanceKm
           durationMin

@@ -1,33 +1,97 @@
 param location string
-param environmentName string
+param managedEnvironmentName string
 param graphHopperAppName string
 param photonAppName string
 param graphHopperImage string
 param photonImage string
-param fileShareName string
-param storageAccountName string
-@secure()
-param storageAccountKey string
+param deployPhoton bool = false
 
-resource managedEnvironment 'Microsoft.App/managedEnvironments@2024-03-01' = {
-  name: environmentName
-  location: location
-  properties: {}
+var graphHopperStartupProbe = {
+  type: 'Startup'
+  tcpSocket: {
+    port: 8989
+  }
+  initialDelaySeconds: 60
+  periodSeconds: 240
+  failureThreshold: 10
+  timeoutSeconds: 10
+  successThreshold: 1
+}
+
+var graphHopperLivenessProbe = {
+  type: 'Liveness'
+  tcpSocket: {
+    port: 8989
+  }
+  periodSeconds: 30
+  failureThreshold: 10
+  timeoutSeconds: 5
+  successThreshold: 1
+}
+
+var graphHopperReadinessProbe = {
+  type: 'Readiness'
+  tcpSocket: {
+    port: 8989
+  }
+  initialDelaySeconds: 3
+  periodSeconds: 10
+  failureThreshold: 10
+  timeoutSeconds: 5
+  successThreshold: 1
+}
+
+// Photon downloads ~10 GB before listening on 2322; default ACA probes kill it after ~4 min.
+var photonStartupProbe = {
+  type: 'Startup'
+  tcpSocket: {
+    port: 2322
+  }
+  initialDelaySeconds: 60
+  periodSeconds: 240
+  failureThreshold: 10
+  timeoutSeconds: 10
+  successThreshold: 1
+}
+
+var photonLivenessProbe = {
+  type: 'Liveness'
+  tcpSocket: {
+    port: 2322
+  }
+  periodSeconds: 30
+  failureThreshold: 10
+  timeoutSeconds: 5
+  successThreshold: 1
+}
+
+var photonReadinessProbe = {
+  type: 'Readiness'
+  tcpSocket: {
+    port: 2322
+  }
+  initialDelaySeconds: 3
+  periodSeconds: 10
+  failureThreshold: 10
+  timeoutSeconds: 5
+  successThreshold: 1
+}
+
+resource environment 'Microsoft.App/managedEnvironments@2024-03-01' existing = {
+  name: managedEnvironmentName
 }
 
 resource graphHopperApp 'Microsoft.App/containerApps@2024-03-01' = {
   name: graphHopperAppName
   location: location
-  dependsOn: [
-    storageEnv
-  ]
   properties: {
-    managedEnvironmentId: managedEnvironment.id
+    managedEnvironmentId: environment.id
     configuration: {
       ingress: {
-        external: false
+        external: true
         targetPort: 8989
         transport: 'http'
+        allowInsecure: false
       }
     }
     template: {
@@ -35,6 +99,23 @@ resource graphHopperApp 'Microsoft.App/containerApps@2024-03-01' = {
         {
           name: 'graphhopper'
           image: graphHopperImage
+          command: [
+            './graphhopper.sh'
+          ]
+          args: [
+            '-c'
+            'config-example.yml'
+            '-o'
+            '/data/graph-cache'
+            '-i'
+            '/data/region.osm.pbf'
+          ]
+          env: [
+            {
+              name: 'JAVA_OPTS'
+              value: '-Xms2g -Xmx3g'
+            }
+          ]
           resources: {
             cpu: json('2.0')
             memory: '4Gi'
@@ -44,6 +125,11 @@ resource graphHopperApp 'Microsoft.App/containerApps@2024-03-01' = {
               volumeName: 'graphhopper-data'
               mountPath: '/data'
             }
+          ]
+          probes: [
+            graphHopperStartupProbe
+            graphHopperLivenessProbe
+            graphHopperReadinessProbe
           ]
         }
       ]
@@ -62,16 +148,17 @@ resource graphHopperApp 'Microsoft.App/containerApps@2024-03-01' = {
   }
 }
 
-resource photonApp 'Microsoft.App/containerApps@2024-03-01' = {
+resource photonApp 'Microsoft.App/containerApps@2024-03-01' = if (deployPhoton) {
   name: photonAppName
   location: location
   properties: {
-    managedEnvironmentId: managedEnvironment.id
+    managedEnvironmentId: environment.id
     configuration: {
       ingress: {
-        external: false
+        external: true
         targetPort: 2322
         transport: 'http'
+        allowInsecure: false
       }
     }
     template: {
@@ -81,40 +168,49 @@ resource photonApp 'Microsoft.App/containerApps@2024-03-01' = {
           image: photonImage
           env: [
             {
-              name: 'MANAGED'
-              value: 'false'
+              name: 'REGION'
+              value: 'usa'
             }
             {
-              name: 'COUNTRY'
-              value: 'us'
+              name: 'UPDATE_STRATEGY'
+              value: 'DISABLED'
+            }
+            {
+              name: 'UPDATE_INTERVAL'
+              value: '720h'
             }
           ]
           resources: {
-            cpu: json('1.0')
-            memory: '2Gi'
+            cpu: json('2.0')
+            memory: '4Gi'
           }
+          volumeMounts: [
+            {
+              volumeName: 'photon-data'
+              mountPath: '/photon/data'
+            }
+          ]
+          probes: [
+            photonStartupProbe
+            photonLivenessProbe
+            photonReadinessProbe
+          ]
         }
       ]
       scale: {
         minReplicas: 1
         maxReplicas: 1
       }
-    }
-  }
-}
-
-resource storageEnv 'Microsoft.App/managedEnvironments/storages@2024-03-01' = {
-  parent: managedEnvironment
-  name: 'graphhopper-fileshare'
-  properties: {
-    azureFile: {
-      accountName: storageAccountName
-      accountKey: storageAccountKey
-      shareName: fileShareName
-      accessMode: 'ReadWrite'
+      volumes: [
+        {
+          name: 'photon-data'
+          storageType: 'AzureFile'
+          storageName: 'photon-fileshare'
+        }
+      ]
     }
   }
 }
 
 output graphHopperUrl string = 'https://${graphHopperApp.properties.configuration.ingress.fqdn}'
-output photonUrl string = 'https://${photonApp.properties.configuration.ingress.fqdn}'
+output photonUrl string = deployPhoton ? 'https://${photonApp!.properties.configuration.ingress.fqdn}' : ''

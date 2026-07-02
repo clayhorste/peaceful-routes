@@ -15,12 +15,18 @@ export function LocationSearch({ label, placeholder, value, onChange }: Props) {
   const [open, setOpen] = useState(false);
   const [search, { data, loading }] = useLazyQuery(GEOCODE_SEARCH);
 
+  const selectedLabel = value?.label ?? '';
+  const hasSelection = selectedLabel.length > 0 && selectedLabel === query;
+
+  // Keep input in sync when a selection is committed from outside this field.
   useEffect(() => {
-    setQuery(value?.label ?? '');
+    if (value?.label) {
+      setQuery(value.label);
+    }
   }, [value]);
 
   useEffect(() => {
-    if (query.trim().length < 3) {
+    if (hasSelection || query.trim().length < 3) {
       return;
     }
 
@@ -30,9 +36,15 @@ export function LocationSearch({ label, placeholder, value, onChange }: Props) {
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [query, search]);
+  }, [query, search, hasSelection]);
 
   const results: GeocodeResult[] = (data as { geocodeSearch?: GeocodeResult[] } | undefined)?.geocodeSearch ?? [];
+
+  function selectResult(result: GeocodeResult) {
+    onChange(result);
+    setQuery(result.label);
+    setOpen(false);
+  }
 
   return (
     <div className="search-field">
@@ -44,27 +56,28 @@ export function LocationSearch({ label, placeholder, value, onChange }: Props) {
           setQuery(e.target.value);
           onChange(null);
         }}
-        onFocus={() => setOpen(true)}
+        onFocus={() => {
+          if (!hasSelection) {
+            setOpen(true);
+          }
+        }}
+        onBlur={() => {
+          // Delay so click on a result registers before the list closes.
+          window.setTimeout(() => setOpen(false), 150);
+        }}
       />
-      {open && results.length > 0 && (
+      {open && !hasSelection && results.length > 0 && (
         <ul className="search-results">
           {results.map((result) => (
-            <li key={`${result.label}-${result.location.latitude}`}>
-              <button
-                type="button"
-                onClick={() => {
-                  onChange(result);
-                  setQuery(result.label);
-                  setOpen(false);
-                }}
-              >
+            <li key={`${result.label}-${result.location.latitude}-${result.location.longitude}`}>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => selectResult(result)}>
                 {result.label}
               </button>
             </li>
           ))}
         </ul>
       )}
-      {loading && <span className="hint">Searching…</span>}
+      {loading && !hasSelection && <span className="hint">Searching…</span>}
     </div>
   );
 }

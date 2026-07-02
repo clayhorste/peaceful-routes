@@ -18,9 +18,11 @@ DEPLOYMENT_OUTPUT=$(az deployment group create \
   --output json)
 
 FUNCTION_APP_NAME=$(echo "$DEPLOYMENT_OUTPUT" | jq -r '.functionAppName.value')
+GRAPHQL_URL=$(echo "$DEPLOYMENT_OUTPUT" | jq -r '.graphQlUrl.value')
 SWA_NAME=$(echo "$DEPLOYMENT_OUTPUT" | jq -r '.staticWebAppName.value')
 
 echo "Function App: $FUNCTION_APP_NAME"
+echo "GraphQL URL: $GRAPHQL_URL"
 echo "Static Web App: $SWA_NAME"
 
 echo "Publishing Azure Functions..."
@@ -31,7 +33,7 @@ popd >/dev/null
 echo "Building web app..."
 pushd "$ROOT_DIR/web" >/dev/null
 npm ci
-npm run build
+VITE_GRAPHQL_URL="$GRAPHQL_URL" npm run build
 popd >/dev/null
 
 echo "Deployment complete."

@@ -1,5 +1,13 @@
-import { useMemo } from 'react';
-import Map, { Layer, Source } from 'react-map-gl/maplibre';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
+import Map, {
+  FullscreenControl,
+  GeolocateControl,
+  Layer,
+  NavigationControl,
+  ScaleControl,
+  Source,
+  type MapRef,
+} from 'react-map-gl/maplibre';
 import type { RouteResult } from '../types';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
@@ -10,6 +18,12 @@ type Props = {
 };
 
 const mapStyle = 'https://tiles.openfreemap.org/styles/liberty';
+
+const defaultView = {
+  longitude: -98,
+  latitude: 39,
+  zoom: 4,
+};
 
 function toFeature(route: RouteResult, color: string) {
   return {
@@ -22,32 +36,84 @@ function toFeature(route: RouteResult, color: string) {
   };
 }
 
+function routeBounds(routes: Array<RouteResult | null | undefined>) {
+  const points = routes.flatMap((route) => route?.geometry.coordinates ?? []);
+  if (points.length === 0) {
+    return null;
+  }
+
+  let minLon = Infinity;
+  let maxLon = -Infinity;
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+
+  for (const [lon, lat] of points) {
+    minLon = Math.min(minLon, lon);
+    maxLon = Math.max(maxLon, lon);
+    minLat = Math.min(minLat, lat);
+    maxLat = Math.max(maxLat, lat);
+  }
+
+  return [
+    [minLon, minLat],
+    [maxLon, maxLat],
+  ] as [[number, number], [number, number]];
+}
+
 export function RouteMap({ peaceful, fastest, center }: Props) {
-  const viewState = useMemo(() => {
-    const points = peaceful?.geometry.coordinates ?? fastest?.geometry.coordinates ?? [];
-    if (points.length === 0 && center) {
+  const mapRef = useRef<MapRef>(null);
+
+  const initialViewState = useMemo(() => {
+    if (center) {
       return { longitude: center.longitude, latitude: center.latitude, zoom: 10 };
     }
 
-    const lons = points.map((p) => p[0]);
-    const lats = points.map((p) => p[1]);
-    return {
-      longitude: (Math.min(...lons) + Math.max(...lons)) / 2,
-      latitude: (Math.min(...lats) + Math.max(...lats)) / 2,
-      zoom: 8,
-    };
-  }, [peaceful, fastest, center]);
+    return defaultView;
+  }, [center]);
+
+  const bounds = useMemo(() => routeBounds([peaceful, fastest]), [peaceful, fastest]);
+
+  const applyViewport = useCallback(() => {
+    const map = mapRef.current?.getMap();
+    if (!map) {
+      return;
+    }
+
+    if (bounds) {
+      map.fitBounds(bounds, { padding: 48, duration: 800 });
+      return;
+    }
+
+    if (center) {
+      map.flyTo({
+        center: [center.longitude, center.latitude],
+        zoom: 10,
+        duration: 500,
+      });
+    }
+  }, [bounds, center]);
+
+  useEffect(() => {
+    applyViewport();
+  }, [applyViewport]);
 
   const peacefulGeo = peaceful ? toFeature(peaceful, '#0f766e') : null;
   const fastestGeo = fastest ? toFeature(fastest, '#64748b') : null;
 
   return (
-    <div className="map-container">
+    <div className="map-container" id="route-map">
       <Map
-        initialViewState={viewState}
+        ref={mapRef}
+        initialViewState={initialViewState}
         mapStyle={mapStyle}
         style={{ width: '100%', height: '100%' }}
+        onLoad={applyViewport}
       >
+        <NavigationControl position="top-right" showCompass visualizePitch />
+        <FullscreenControl position="top-right" containerId="route-map" />
+        <GeolocateControl position="top-right" trackUserLocation showUserLocation />
+        <ScaleControl position="bottom-left" maxWidth={120} unit="imperial" />
+
         {fastestGeo && (
           <Source id="fastest" type="geojson" data={fastestGeo}>
             <Layer
@@ -67,6 +133,17 @@ export function RouteMap({ peaceful, fastest, center }: Props) {
           </Source>
         )}
       </Map>
+
+      {bounds && (
+        <button
+          type="button"
+          className="map-fit-route"
+          aria-label="Fit route on map"
+          onClick={applyViewport}
+        >
+          Fit route
+        </button>
+      )}
     </div>
   );
 }

@@ -12,6 +12,16 @@ export type GeocodeResult = {
 
 export type RouteProfileId = 'PEACEFUL' | 'BALANCED' | 'FASTEST';
 
+export type RouteWeighting = {
+  distanceInfluence: number;
+  motorway: number;
+  trunk: number;
+  primary: number;
+  secondaryTertiary: number;
+  unclassified: number;
+  residentialService: number;
+};
+
 export type RouteMetrics = {
   distanceKm: number;
   durationMin: number;

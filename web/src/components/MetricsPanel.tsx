@@ -5,8 +5,11 @@ type Props = {
   title?: string;
 };
 
+const KM_TO_MILES = 0.621371;
+
 export function MetricsPanel({ route, title = 'Route details' }: Props) {
   const m: RouteMetrics = route.metrics;
+  const distanceMiles = m.distanceKm * KM_TO_MILES;
 
   return (
     <section className="metrics-panel">
@@ -14,7 +17,7 @@ export function MetricsPanel({ route, title = 'Route details' }: Props) {
       <dl>
         <div>
           <dt>Distance</dt>
-          <dd>{m.distanceKm.toFixed(1)} km</dd>
+          <dd>{distanceMiles.toFixed(1)} mi</dd>
         </div>
         <div>
           <dt>Duration</dt>

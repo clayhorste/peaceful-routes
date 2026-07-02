@@ -1,8 +1,7 @@
 param location string
 param name string
-param functionAppName string
 
-resource staticWebApp 'Microsoft.Web/staticSites@2023-01-01' = {
+resource staticWebApp 'Microsoft.Web/staticSites@2024-04-01' = {
   name: name
   location: location
   sku: {
@@ -10,22 +9,12 @@ resource staticWebApp 'Microsoft.Web/staticSites@2023-01-01' = {
     tier: 'Free'
   }
   properties: {
-    repositoryUrl: ''
-    branch: 'main'
+    // Deploy frontend via SWA CLI (no GitHub/Azure DevOps integration).
+    // Linked Function App backends require Standard SKU; the web app calls the API directly.
+    provider: 'None'
     buildProperties: {
-      appLocation: 'web'
-      apiLocation: 'src/PeacefulRoutes.Functions'
-      outputLocation: 'dist'
+      skipGithubActionWorkflowGeneration: true
     }
-  }
-}
-
-resource linkedBackend 'Microsoft.Web/staticSites/linkedBackends@2023-01-01' = {
-  parent: staticWebApp
-  name: 'backend'
-  properties: {
-    backendResourceId: resourceId('Microsoft.Web/sites', functionAppName)
-    region: location
   }
 }
 

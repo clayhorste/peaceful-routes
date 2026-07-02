@@ -1,3 +1,4 @@
+using System.Text.Json;
 using PeacefulRoutes.Core.Models;
 using PeacefulRoutes.Infrastructure.GraphHopper;
 
@@ -31,23 +32,45 @@ internal static class RouteMetricsAnalyzer
         var durationMin = path.Time / 1000.0 / 60.0;
         var distanceKm = totalDistanceM / 1000.0;
 
-        if (path.Details is null || !path.Details.TryGetValue("road_class", out var roadClasses) || roadClasses.Count == 0)
+        if (path.Details is null ||
+            !path.Details.TryGetValue("road_class", out var roadClasses) ||
+            roadClasses.Count == 0)
         {
             return new RouteMetrics(distanceKm, durationMin, 0, 0, 0, 0);
         }
 
-        var coordinates = path.Points?.Coordinates ?? [];
-        var segmentDistances = BuildSegmentDistances(coordinates);
+        var segmentDistances = BuildSegmentDistances(path.Points?.Coordinates ?? []);
+        var measuredDistanceM = segmentDistances.Sum();
+        var distanceScale = measuredDistanceM > 0 ? totalDistanceM / measuredDistanceM : 1;
 
         double freewayM = 0, ruralM = 0, urbanM = 0, stopGoM = 0;
-        for (var i = 0; i < roadClasses.Count && i < segmentDistances.Count; i++)
+        foreach (var entry in roadClasses)
         {
-            var roadClass = roadClasses[i]?.ToString() ?? string.Empty;
-            var segmentM = segmentDistances[i];
-            if (FreewayClasses.Contains(roadClass)) freewayM += segmentM;
-            if (RuralClasses.Contains(roadClass)) ruralM += segmentM;
-            if (UrbanSurfaceClasses.Contains(roadClass)) urbanM += segmentM;
-            if (StopGoClasses.Contains(roadClass)) stopGoM += segmentM;
+            if (!TryParseRoadClassInterval(entry, out var start, out var end, out var roadClass))
+            {
+                continue;
+            }
+
+            var segmentM = SumSegmentDistance(segmentDistances, start, end) * distanceScale;
+            if (FreewayClasses.Contains(roadClass))
+            {
+                freewayM += segmentM;
+            }
+
+            if (RuralClasses.Contains(roadClass))
+            {
+                ruralM += segmentM;
+            }
+
+            if (UrbanSurfaceClasses.Contains(roadClass))
+            {
+                urbanM += segmentM;
+            }
+
+            if (StopGoClasses.Contains(roadClass))
+            {
+                stopGoM += segmentM;
+            }
         }
 
         var total = Math.Max(totalDistanceM, 1);
@@ -58,6 +81,48 @@ internal static class RouteMetricsAnalyzer
             Math.Round(ruralM / total * 100, 1),
             Math.Round(urbanM / total * 100, 1),
             Math.Round(stopGoM / total * 100, 1));
+    }
+
+    internal static bool TryParseRoadClassInterval(object entry, out int start, out int end, out string roadClass)
+    {
+        start = 0;
+        end = 0;
+        roadClass = string.Empty;
+
+        if (entry is JsonElement element && element.ValueKind == JsonValueKind.Array && element.GetArrayLength() >= 3)
+        {
+            start = element[0].GetInt32();
+            end = element[1].GetInt32();
+            roadClass = element[2].GetString() ?? string.Empty;
+            return end > start;
+        }
+
+        if (entry is IList<object?> list && list.Count >= 3)
+        {
+            start = Convert.ToInt32(list[0]);
+            end = Convert.ToInt32(list[1]);
+            roadClass = list[2]?.ToString() ?? string.Empty;
+            return end > start;
+        }
+
+        return false;
+    }
+
+    private static double SumSegmentDistance(IReadOnlyList<double> segmentDistances, int startPoint, int endPoint)
+    {
+        if (segmentDistances.Count == 0 || endPoint <= startPoint)
+        {
+            return 0;
+        }
+
+        var segmentEnd = Math.Min(endPoint, segmentDistances.Count);
+        double sum = 0;
+        for (var i = startPoint; i < segmentEnd; i++)
+        {
+            sum += segmentDistances[i];
+        }
+
+        return sum;
     }
 
     private static List<double> BuildSegmentDistances(List<List<double>> coordinates)

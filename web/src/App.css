@@ -29,12 +29,105 @@ header h1 {
 }
 
 .planner-card,
-.metrics-panel {
+.metrics-panel,
+.directions-panel,
+.weighting-panel {
   background: white;
   border-radius: 12px;
   padding: 1rem;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
   margin-bottom: 1rem;
+}
+
+.weighting-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 0.75rem;
+}
+
+.weighting-header h2 {
+  margin: 0 0 0.25rem;
+  font-size: 1.1rem;
+}
+
+.weighting-grid {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.weighting-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.weighting-label-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.95rem;
+}
+
+.weighting-field input[type='range'] {
+  width: 100%;
+}
+
+.directions-panel h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.1rem;
+}
+
+.directions-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 420px;
+  overflow: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.directions-item {
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.75rem 0.85rem;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.directions-item:last-child {
+  border-bottom: 0;
+}
+
+.directions-step {
+  flex: 0 0 1.75rem;
+  height: 1.75rem;
+  border-radius: 999px;
+  background: #ecfdf5;
+  color: #0f766e;
+  font-size: 0.8rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.directions-body {
+  min-width: 0;
+}
+
+.directions-instruction {
+  margin: 0;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.directions-meta {
+  margin: 0.2rem 0 0;
+  font-size: 0.85rem;
+  color: #64748b;
 }
 
 .search-field {
@@ -82,11 +175,31 @@ header h1 {
 }
 
 .map-container {
+  position: relative;
   height: 360px;
   border-radius: 12px;
   overflow: hidden;
   margin-bottom: 1rem;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+}
+
+.map-fit-route {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 1;
+  padding: 0.45rem 0.7rem;
+  border: 0;
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.1);
+  color: #0f172a;
+  font: 600 0.85rem/1 'Segoe UI', system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.map-fit-route:hover {
+  background: #f8fafc;
 }
 
 .metrics-panel dl {
